@@ -41,14 +41,14 @@ print(standard_res$estimate)
 
 ## 2. Robust Estimation with M-Estimators
 
-`metaverse` provides robust estimation techniques by default. Using an **MM-estimator** or a **Contamination model** allows the synthesis to down-weight extreme values automatically.
+`metaverse` provides robust estimation techniques by default. Using the **M-estimator** (Tukey biweight) or a **Contamination model** allows the synthesis to down-weight extreme values automatically. (The MM and S estimators are not implemented and stop with an error.)
 
 ```{r robust_ma, eval=FALSE}
-# Robust MM-Estimator
+# Robust M-Estimator
 robust_res <- meta_robust(
-  y = metaverse_eval_data$yi, 
-  v = metaverse_eval_data$vi, 
-  method = "MM"
+  y = metaverse_eval_data$yi,
+  v = metaverse_eval_data$vi,
+  method = "M"
 )
 
 cat("Standard Estimate: ", round(standard_res$estimate, 3), "

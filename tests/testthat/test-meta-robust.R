@@ -13,9 +13,9 @@ make_data <- function(k = 30, theta = 0.5, tau2 = 0.1, seed = 42, ...) {
 # ============================================================
 # 1. Basic functionality for every method
 # ============================================================
-test_that("meta_robust runs for all 6 methods without error", {
+test_that("meta_robust runs for the 4 implemented methods without error", {
   data <- make_data()
-  methods <- c("MM", "M", "tau", "S", "ML", "REML")
+  methods <- c("M", "tau", "ML", "REML")  # "MM" and "S" refuse (P71), see below
   for (m in methods) {
     res <- meta_robust(data$yi, data$vi, method = m)
     expect_s3_class(res, "meta_robust")
@@ -38,19 +38,21 @@ test_that("M-estimator converges on clean data", {
   expect_true(abs(res$estimate - 0.5) < 0.5)
 })
 
-test_that("MM-estimator produces both S and M stage results", {
+# Rewritten for P71: these two tests used to assert that "MM" returned S- and
+# M-stage fields and that s_estimator() returned a scale. Both passed while the
+# "MM" estimate was the M-estimate and the "S" estimate was the median, so they
+# defended the defect. The requirement now: an estimator that is not
+# implemented must say so, and must not return a result under its name.
+test_that("MM-estimator refuses (not implemented) instead of returning the M-estimate", {
   data <- make_data(k = 30)
-  res <- meta_robust(data$yi, data$vi, method = "MM")
-  expect_true(!is.null(res$s_estimate))
-  expect_true(!is.null(res$s_scale))
-  expect_true(res$converged)
+  expect_error(meta_robust(data$yi, data$vi, method = "MM"), "not implemented")
+  expect_error(mm_estimator(data$yi, data$vi, 1/data$vi), "not implemented")
 })
 
-test_that("S-estimator returns a scale estimate", {
+test_that("S-estimator refuses (not implemented) instead of returning the median", {
   data <- make_data(k = 20)
-  res <- s_estimator(data$yi, data$vi, 1/data$vi)
-  expect_true(!is.na(res$scale))
-  expect_true(res$scale > 0)
+  expect_error(s_estimator(data$yi, data$vi, 1/data$vi), "not implemented")
+  expect_error(meta_robust(data$yi, data$vi, method = "S"), "not implemented")
 })
 
 test_that("tau estimator returns heterogeneity stats", {
@@ -190,10 +192,10 @@ test_that("k = 2 works without error", {
   expect_true(res$se > 0)
 })
 
-test_that("k = 3 works for MM estimator", {
+test_that("k = 3 works for the M estimator", {
   yi <- c(0.2, 0.4, 0.6)
   vi <- c(0.01, 0.02, 0.03)
-  res <- meta_robust(yi, vi, method = "MM")
+  res <- meta_robust(yi, vi, method = "M")
   expect_true(!is.na(res$estimate))
 })
 
@@ -208,7 +210,7 @@ test_that("highly heterogeneous data does not crash", {
   set.seed(99)
   yi <- rnorm(20, 0, 5)
   vi <- runif(20, 0.01, 0.5)
-  res <- meta_robust(yi, vi, method = "MM")
+  res <- meta_robust(yi, vi, method = "M")
   expect_true(!is.na(res$estimate))
 })
 
@@ -232,12 +234,12 @@ test_that("print.meta_robust runs without error", {
 # ============================================================
 # 8. Robustness to outliers
 # ============================================================
-test_that("MM-estimator resists a single extreme outlier", {
+test_that("M-estimator resists a single extreme outlier", {
   set.seed(11)
   yi <- c(rnorm(19, 0.5, 0.1), 50)  # one extreme outlier
 
   vi <- rep(0.02, 20)
-  res_mm <- meta_robust(yi, vi, method = "MM")
+  res_mm <- meta_robust(yi, vi, method = "M")
   # Should be close to 0.5, not pulled toward 50
   expect_true(abs(res_mm$estimate - 0.5) < 1.0)
   # Compare with naive weighted mean

@@ -8,8 +8,13 @@ selection, and modern inference methods for meta-analysis.
 
 **metaverse** provides statistical methods for robust meta-analysis in R:
 
-- **Robust Estimation**: M, MM, S, and tau estimators with contamination models
-  (t-mixture, slash, Box-Cox)
+- **Robust Estimation**: Tukey-biweight M and tau estimators with contamination
+  models (t-mixture, slash, Box-Cox); standard random-effects REML and ML
+  (agree with metafor to 1e-8). The MM and S estimators are **not implemented**:
+  `method = "MM"` / `"S"` stop with an error (see validation paper P71; up to
+  commit 9146926 they returned the M-estimate and the median)
+- **Cluster-robust variance**: `cluster_robust_vcov()` CR2 (Bell-McCaffrey,
+  agrees with clubSandwich `vcovCR(type = "CR2")`) and CR1 (factor m/(m - p))
 - **Variable Selection**: Knockoff filters (FDR-controlled), spike-and-slab
   priors (Bayesian), LASSO/elastic net/SCAD/MCP, and e-values
 - **Modern Inference**: Conformal prediction, selective (post-selection)
@@ -42,8 +47,8 @@ set.seed(42)
 data <- simulate_meta_data(k = 30, theta = 0.5, tau2 = 0.1,
                            contamination = 0.1)
 
-# Robust meta-analysis with MM-estimator
-result <- meta_robust(data$yi, data$vi, method = "MM")
+# Robust meta-analysis with the M-estimator (the default)
+result <- meta_robust(data$yi, data$vi, method = "M")
 print(result)
 
 # With t-mixture contamination model

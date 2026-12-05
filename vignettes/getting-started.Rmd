@@ -40,7 +40,7 @@ set.seed(123)
 data <- simulate_meta_data(k = 30, theta = 0.5, tau2 = 0.1)
 
 # Robust meta-analysis
-result <- meta_robust(data$yi, data$vi, method = "MM")
+result <- meta_robust(data$yi, data$vi, method = "M")
 print(result)
 ```
 

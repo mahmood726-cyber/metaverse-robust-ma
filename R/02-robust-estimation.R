@@ -7,17 +7,33 @@
 
 #' Robust Meta-Analysis Estimation
 #'
-#' Fits a robust random-effects meta-analysis model using M-, MM-, S-,
-#' tau, ML, or REML estimators. Supports contamination models and
-#' optional moderators for meta-regression.
+#' Fits a meta-analysis model with a Tukey-biweight M-estimator ("M", the
+#' default), a DerSimonian-Laird-type estimator centred on the M-estimate
+#' ("tau"), or the standard (non-robust) random-effects model with the
+#' between-study variance estimated by restricted maximum likelihood ("REML")
+#' or maximum likelihood ("ML"). Supports contamination models and optional
+#' moderators for meta-regression.
+#'
+#' "REML" and "ML" solve the likelihood score equation for tau^2 and then
+#' compute the estimate, standard error, Wald (normal) confidence interval
+#' and p-value with that same tau^2; they agree with
+#' \code{metafor::rma(method = "REML")} / \code{"ML"} (test = "z") to 1e-8.
+#'
+#' Methods "MM" and "S" are NOT implemented and stop with an error. Up to
+#' commit 9146926 they returned, without moderators, the M-estimate (MM) and
+#' the median of \code{yi} with a fixed-effect standard error (S), which are
+#' not MM- or S-estimates (validation paper P71). They are kept as accepted
+#' values only so that existing code gets a clear message.
 #'
 #' @param yi Numeric vector of effect sizes, or unquoted column name if data is provided.
 #' @param vi Numeric vector of sampling variances, or unquoted column name.
 #' @param data Optional data frame containing yi and vi.
 #' @param mods Optional moderator matrix or formula for meta-regression.
-#' @param method Character: estimation method, one of "MM", "M", "tau", "S", "ML", "REML".
+#' @param method Character: estimation method, one of "M" (default), "tau",
+#'   "REML", "ML". "MM" and "S" stop with a "not implemented" error.
 #' @param contamination Character: contamination model, one of "none", "t-mixture", "slash", "box-cox".
-#' @param weights Optional numeric vector of custom study weights.
+#' @param weights Optional numeric vector of custom study weights (methods
+#'   "M" and "tau" only; "REML" and "ML" use 1/(vi + tau^2) and refuse custom weights).
 #' @param control Named list of control parameters (k, tol, maxiter, efficiency, df, lambda, init).
 #' @param verbose Logical; if TRUE, print progress information.
 #' @return An object of class \code{meta_robust}, a list containing:
@@ -32,12 +48,12 @@
 #'   \item{contamination}{The contamination model applied}
 #' @examples
 #' data <- simulate_meta_data(k = 30, theta = 0.5, tau2 = 0.1, seed = 42)
-#' result <- meta_robust(data$yi, data$vi, method = "MM")
+#' result <- meta_robust(data$yi, data$vi, method = "M")
 #' print(result)
 #' @export
 meta_robust <- function(yi, vi, data = NULL,
                        mods = NULL,
-                       method = c("MM", "M", "tau", "S", "ML", "REML"),
+                       method = c("M", "tau", "REML", "ML", "MM", "S"),
                        contamination = c("none", "t-mixture", "slash", "box-cox"),
                        weights = NULL,
                        control = list(),
@@ -58,7 +74,12 @@ meta_robust <- function(yi, vi, data = NULL,
   
   # Input validation
   check_inputs(yi, vi, mods, weights)
-  
+  if (method %in% c("MM", "S")) stop(not_implemented_message(method), call. = FALSE)
+  if (method %in% c("REML", "ML") && !is.null(weights)) {
+    stop("method = \"", method, "\" uses the weights 1/(vi + tau^2); custom weights are not supported for it",
+         call. = FALSE)
+  }
+
   # Setup control parameters
   con <- list(
     k = 4.685,           # Tukey biweight tuning
@@ -85,10 +106,8 @@ meta_robust <- function(yi, vi, data = NULL,
   
   # Choose main estimation method
   result <- switch(method,
-    "MM" = mm_estimator(yi, vi, wi, mods, con, verbose),
     "M" = m_estimator(yi, vi, wi, mods, con, verbose),
     "tau" = tau_estimator(yi, vi, wi, mods, con, verbose),
-    "S" = s_estimator(yi, vi, wi, mods, con, verbose),
     "ML" = ml_estimator(yi, vi, wi, mods, con, verbose),
     "REML" = reml_estimator(yi, vi, wi, mods, con, verbose)
   )
@@ -215,109 +234,45 @@ m_estimator <- function(yi, vi, wi, mods = NULL, control = list(), verbose = FAL
     converged = (iter < control$maxiter)
   )
 }
-#' MM-estimator combining S and M estimation
+
+#' MM- and S-estimators: not implemented
 #'
-#' Two-step estimator: S-estimation for high breakdown point, then
-#' M-estimation for efficiency. Provides robust meta-analysis estimates.
+#' These functions stop with an error. At commit 9146926, without moderators,
+#' \code{s_estimator()} returned the median of \code{yi} with the fixed-effect
+#' standard error \code{sqrt(1/sum(wi))}, and \code{mm_estimator()} started the
+#' M-estimator from that median with the M-estimator's own tuning constant, so
+#' its result was identical to the M-estimate in every dataset of the P71
+#' validation (17 of 17). Neither is the MM- or S-estimator the documentation
+#' named (50\% breakdown point, MM = S start + efficient M step), and no
+#' independent reference implementation (e.g. robustbase) was available to
+#' validate a corrected version, so they refuse rather than return a wrong
+#' result under a correct name. Use \code{meta_robust(method = "M")}.
 #'
 #' @param yi Numeric vector of effect sizes.
 #' @param vi Numeric vector of sampling variances.
 #' @param wi Numeric vector of weights.
 #' @param mods Optional matrix of moderators.
 #' @param control List of control parameters.
-#' @param verbose Logical; print progress information.
-#' @return A list with estimate, se, vcov, s_estimate, s_scale, iterations, converged.
+#' @param verbose Logical; ignored.
+#' @return Does not return; always an error.
 #' @export
 mm_estimator <- function(yi, vi, wi, mods = NULL, control = list(), verbose = FALSE) {
-  
-  if(verbose) cat("Step 1: Computing S-estimate...\n")
-  
-  # Step 1: S-estimation for high breakdown point
-  s_est <- s_estimator(yi, vi, wi, mods, control, verbose = FALSE)
-  
-  if(verbose) cat("Step 2: Computing M-estimate...\n")
-  
-  # Step 2: M-estimation for efficiency
-  control$init <- s_est$estimate  # Use S-estimate as starting value
-  control$k <- tuning_constant(control$efficiency)
-  m_est <- m_estimator(yi, vi, wi, mods, control, verbose = FALSE)
-  
-  # Combine results
-  list(
-    coefficients = m_est$coefficients,
-    estimate = m_est$estimate,
-    se = m_est$se,
-    vcov = m_est$vcov,
-    fitted = m_est$fitted,
-    residuals = m_est$residuals,
-    weights = m_est$weights,
-    s_estimate = s_est$estimate,
-    s_scale = s_est$scale,
-    iterations = s_est$iterations + m_est$iterations,
-    converged = s_est$converged & m_est$converged
-  )
+  stop(not_implemented_message("MM"), call. = FALSE)
 }
 
-#' S-estimator for High Breakdown Point
-#'
-#' Computes an S-estimate that achieves 50\% breakdown point,
-#' meaning the estimate remains bounded even when up to half the
-#' studies are arbitrarily contaminated.
-#'
-#' @param yi Numeric vector of effect sizes.
-#' @param vi Numeric vector of sampling variances.
-#' @param wi Numeric vector of weights.
-#' @param mods Optional matrix of moderators.
-#' @param control List of control parameters.
-#' @param verbose Logical; print progress information.
-#' @return A list with estimate, scale, iterations, converged.
+#' @rdname mm_estimator
 #' @export
 s_estimator <- function(yi, vi, wi, mods = NULL, control = list(), verbose = FALSE) {
-  
-  n <- length(yi)
-  
-  # Design matrix
-  if(!is.null(mods)) {
-    if(!is.matrix(mods)) mods <- as.matrix(mods)
-    X <- cbind(1, mods)
-    p <- ncol(X)
-  } else {
-    X <- matrix(1, n, 1)
-    p <- 1
-  }
-  
-  # Use median as initial estimate for intercept model
-  if(p == 1) {
-    theta_init <- median(yi)
-    ri <- (yi - theta_init) / sqrt(vi)
-    scale <- median(abs(ri)) * 1.4826
-    # Standard error of the robust (weighted) location estimate. Without an
-    # explicit se downstream confidence intervals collapse to length zero.
-    se <- sqrt(1 / sum(wi))
+  stop(not_implemented_message("S"), call. = FALSE)
+}
 
-    return(list(
-      coefficients = theta_init,
-      estimate = theta_init,
-      se = se,
-      scale = scale,
-      iterations = 1,
-      converged = TRUE
-    ))
-  }
-
-  # For models with covariates, use robust regression
-  rob_fit <- robustbase::lmrob(yi ~ X - 1, weights = wi)
-  rob_se <- tryCatch(sqrt(diag(stats::vcov(rob_fit)))[1],
-                     error = function(e) NA_real_)
-
-  list(
-    coefficients = coef(rob_fit),
-    estimate = coef(rob_fit)[1],
-    se = unname(rob_se),
-    scale = rob_fit$scale,
-    iterations = rob_fit$control$iterations,
-    converged = rob_fit$converged
-  )
+not_implemented_message <- function(method) {
+  what <- switch(method,
+    "MM" = "it returned the M-estimate (its S step was the median and its tuning constant the M default)",
+    "S" = "it returned the median of yi with a fixed-effect standard error")
+  paste0("method = \"", method, "\" is not implemented: ", what, ", not an ", method,
+         "-estimate (validation paper P71). Use method = \"M\" (Tukey biweight M-estimator), ",
+         "\"REML\" or \"ML\", or a validated robust regression such as robustbase::lmrob().")
 }
 
 #' Tau-Squared Estimator with Multiple Methods
@@ -602,20 +557,8 @@ tau2_pm <- function(yi, vi) {
 }
 
 tau2_reml <- function(yi, vi) {
-  # Simplified REML estimator
-  n <- length(yi)
-  
-  reml_loglik <- function(tau2) {
-    vi_total <- vi + tau2
-    wi <- 1/vi_total
-    theta <- sum(wi * yi) / sum(wi)
-    
-    -0.5 * (sum(log(vi_total)) + sum(wi * (yi - theta)^2) + log(sum(wi)))
-  }
-  
-  upper <- max(var(yi), 0.01)  # Ensure valid interval even for homogeneous data
-  result <- optimize(reml_loglik, interval = c(0, upper), maximum = TRUE)
-  max(0, result$maximum)
+  # REML estimate of tau^2 (intercept-only model): root of the REML score equation.
+  tau2_lik(yi, vi, matrix(1, length(yi), 1), type = "REML")$tau2
 }
 
 tau2_eb <- function(yi, vi) {
@@ -630,21 +573,95 @@ tau2_eb <- function(yi, vi) {
   max(0, s2 - v_avg)
 }
 
-#' ML and REML estimators
+#' REML / ML estimate of tau^2 for the random-effects (meta-regression) model
+#'
+#' Solves the likelihood score equation for tau^2 on [0, Inf) by bracketing
+#' and uniroot (tol 1e-15); tau^2 = 0 when the score at 0 is not positive.
+#' ML score: sum(w^2 r^2) - sum(w); REML score: y'PPy - tr(P), with
+#' w = 1/(vi + tau^2), r the weighted-least-squares residuals and
+#' P = W - W X (X'WX)^-1 X'W.
+#' @noRd
+tau2_lik <- function(yi, vi, X, type = c("REML", "ML")) {
+  type <- match.arg(type)
+  score <- function(t2) {
+    w <- 1 / (vi + t2)
+    XtW <- t(X * w)
+    M <- solve(XtW %*% X)
+    r <- as.vector(yi - X %*% (M %*% (XtW %*% yi)))
+    if (type == "ML") return(sum(w^2 * r^2) - sum(w))
+    trP <- sum(w) - sum(diag(M %*% (XtW %*% (X * w))))
+    sum((w * r)^2) - trP
+  }
+  if (!(score(0) > 0)) return(list(tau2 = 0, iterations = 0L))
+  hi <- max(stats::var(yi), 1e-8)
+  while (score(hi) > 0) hi <- hi * 2
+  rt <- stats::uniroot(score, c(0, hi), tol = 1e-15, maxiter = 10000)
+  list(tau2 = max(0, rt$root), iterations = rt$iter)
+}
+
+#' Random-effects model with tau^2 by maximum likelihood or REML
+#'
+#' Standard (non-robust) random-effects model / meta-regression. tau^2 is
+#' estimated by ML or REML (\code{tau2_lik}); the coefficients, their
+#' covariance, the estimate (intercept) and its SE are then computed with that
+#' same tau^2 (weights 1/(vi + tau^2)). Agrees with
+#' \code{metafor::rma(method = "ML"/"REML", test = "z")}. I2 and H2 follow
+#' metafor (typical within-study variance (k - p)/tr(P0)); Q is the
+#' fixed-effect residual heterogeneity statistic (metafor's QE).
+#' @noRd
+lik_estimator <- function(yi, vi, mods = NULL, type = c("REML", "ML")) {
+  type <- match.arg(type)
+  n <- length(yi)
+  X <- if (is.null(mods)) matrix(1, n, 1) else cbind(1, as.matrix(mods))
+  p <- ncol(X)
+  if (n - p < 1) {
+    stop("method = \"", type, "\" needs more studies than coefficients (k = ", n, ", coefficients = ", p, ")",
+         call. = FALSE)
+  }
+  fit <- tau2_lik(yi, vi, X, type)
+  tau2 <- fit$tau2
+  w <- 1 / (vi + tau2)
+  XtW <- t(X * w)
+  V <- solve(XtW %*% X)
+  beta <- as.vector(V %*% (XtW %*% yi))
+  se_all <- sqrt(diag(V))
+  # heterogeneity (fixed-effect weights)
+  w0 <- 1 / vi
+  XtW0 <- t(X * w0)
+  M0 <- solve(XtW0 %*% X)
+  r0 <- as.vector(yi - X %*% (M0 %*% (XtW0 %*% yi)))
+  Q <- sum(w0 * r0^2)
+  trP0 <- sum(w0) - sum(diag(M0 %*% (XtW0 %*% (X * w0))))
+  s2 <- (n - p) / trP0
+  # prediction interval for the intercept (t with k - p df, as for method "tau")
+  t_crit <- stats::qt(0.975, n - p)
+  pi_half <- t_crit * sqrt(tau2 + se_all[1]^2)
+  list(
+    coefficients = beta,
+    estimate = beta[1],
+    se = se_all[1],
+    vcov = V,
+    tau2 = tau2,
+    tau = sqrt(tau2),
+    Q = Q,
+    Q_p = stats::pchisq(Q, df = n - p, lower.tail = FALSE),
+    I2 = 100 * tau2 / (tau2 + s2),
+    H2 = (tau2 + s2) / s2,
+    prediction_interval = c(beta[1] - pi_half, beta[1] + pi_half),
+    fitted = as.vector(X %*% beta),
+    residuals = as.vector(yi - X %*% beta),
+    iterations = fit$iterations,
+    converged = TRUE
+  )
+}
+
+#' ML and REML estimators (standard random-effects model; see lik_estimator)
 ml_estimator <- function(yi, vi, wi, mods = NULL, control = list(), verbose = FALSE) {
-  # Maximum likelihood estimation
-  # (Simplified - would use optimization in practice)
-  tau_est <- tau_estimator(yi, vi, wi, mods, control, verbose)
-  tau_est$method <- "ML"
-  tau_est
+  lik_estimator(yi, vi, mods, type = "ML")
 }
 
 reml_estimator <- function(yi, vi, wi, mods = NULL, control = list(), verbose = FALSE) {
-  # Restricted maximum likelihood
-  tau_est <- tau_estimator(yi, vi, wi, mods, control, verbose)
-  tau_est$tau2 <- tau2_reml(yi, vi)
-  tau_est$method <- "REML"
-  tau_est
+  lik_estimator(yi, vi, mods, type = "REML")
 }
 
 #' Compute additional statistics
@@ -731,6 +748,11 @@ check_inputs <- function(yi, vi, mods = NULL, weights = NULL) {
   
   if(length(yi) != length(vi)) {
     stop("yi and vi must have the same length")
+  }
+
+  if(anyNA(yi) || anyNA(vi)) {
+    stop("yi and vi must not contain missing values (NA): ", sum(is.na(yi) | is.na(vi)),
+         " of ", length(yi), " studies have a missing effect or variance; remove them first")
   }
   
   if(any(vi <= 0, na.rm = TRUE)) {
