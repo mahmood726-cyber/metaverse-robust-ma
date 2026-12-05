@@ -9,10 +9,10 @@ context("visualize: plotting functions")
 # ============================================================
 make_plot_model <- function(k = 15, seed = 42) {
   data <- simulate_meta_data(k = k, theta = 0.4, tau2 = 0.08, seed = seed)
-  rob <- meta_robust(data$yi, data$vi, method = "MM")
+  rob <- meta_robust(data$yi, data$vi, method = "M")
   new("metaverse",
       data = data,
-      model = list(method = "MM"),
+      model = list(method = "M"),
       robust = unclass(rob))
 }
 

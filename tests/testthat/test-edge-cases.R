@@ -10,7 +10,7 @@ context("Edge cases and boundary conditions")
 test_that("meta_robust works with k = 2 for all methods", {
   yi <- c(0.3, 0.7)
   vi <- c(0.05, 0.08)
-  for (m in c("M", "MM", "S", "tau")) {
+  for (m in c("M", "tau", "REML", "ML")) {
     res <- meta_robust(yi, vi, method = m)
     expect_true(!is.na(res$estimate), info = paste("k=2, method =", m))
     expect_true(res$se > 0, info = paste("k=2, method =", m))

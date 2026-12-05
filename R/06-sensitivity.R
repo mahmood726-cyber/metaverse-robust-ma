@@ -104,7 +104,7 @@ influence_complete <- function(model, control = list(), verbose = FALSE) {
   loo_results <- matrix(NA, n, 5)
   colnames(loo_results) <- c("estimate", "se", "tau2", "I2", "dfbetas")
   
-  method_name <- if (length(model@model) > 0 && !is.null(model@model$method)) model@model$method else "MM"
+  method_name <- if (length(model@model) > 0 && !is.null(model@model$method)) model@model$method else "M"
   est_full <- model@robust$estimate
   se_full  <- model@robust$se
   I2_full  <- if (!is.null(model@robust$I2)) model@robust$I2 else NA_real_

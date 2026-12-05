@@ -11,7 +11,7 @@ test_that("All robust estimators work correctly", {
   data <- simulate_meta_data(k = 30, tau2 = 0.1)
   
   # Test all methods
-  methods <- c("MM", "M", "tau", "S", "ML", "REML")
+  methods <- c("M", "tau", "ML", "REML")  # "MM" and "S" refuse (P71): tested below
   
   for(method in methods) {
     result <- meta_robust(data$yi, data$vi, method = method)
@@ -66,10 +66,10 @@ test_that("Inference methods provide valid intervals", {
   data <- simulate_meta_data(k = 30)
 
   # Create model object with explicit method
-  rob <- meta_robust(data$yi, data$vi, method = "MM")
+  rob <- meta_robust(data$yi, data$vi, method = "M")
   model <- new("metaverse",
                data = data,
-               model = list(method = "MM"),
+               model = list(method = "M"),
                robust = unclass(rob))
 
   # Test bootstrap (reduced R for speed)
@@ -85,11 +85,11 @@ test_that("Sensitivity analyses run without errors", {
   set.seed(123)
   data <- simulate_meta_data(k = 20)
 
-  rob <- meta_robust(data$yi, data$vi, method = "MM")
+  rob <- meta_robust(data$yi, data$vi, method = "M")
 
   model <- new("metaverse",
                data = data,
-               model = list(method = "MM"),
+               model = list(method = "M"),
                robust = rob)
 
   # Test outlier analysis (lightweight)
